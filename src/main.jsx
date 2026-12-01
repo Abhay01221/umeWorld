@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AudioLines, ChevronDown, CircleHelp, Download, Flag, Gamepad2, Globe2,
-  Headphones, Languages, MapPin, MessageCircle, Mic, MicOff,
+  Headphones, Languages, Link2, MapPin, MessageCircle, Mic, MicOff,
   Moon, Music2, Orbit, Plus, Send, Settings2, ShieldCheck, SkipForward, Smile, Sparkles,
   Square, Sun, Video, VideoOff, Volume2, VolumeX, X,
 } from 'lucide-react';
@@ -45,6 +45,12 @@ function activeMode() {
   const path = window.location.pathname.split('/')[1];
   return Object.hasOwn(modes, path) ? path : 'video';
 }
+
+function inviteFromLocation() {
+  return new URLSearchParams(window.location.hash.slice(1)).get('invite');
+}
+
+const inviteCode = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function saved(key, fallback) {
   try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
@@ -247,7 +253,37 @@ function Messages({ chat, draft, setDraft }) {
   </div>;
 }
 
-function Stage({ chat, mode, volume, setVolume, open, doStart, doNext, armed, cancelFilters }) {
+function InviteLobby({ mode, link, guest, invalid, idle, notice, exit }) {
+  const input = useRef(null);
+  const [feedback, setFeedback] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setFeedback('Invite link copied.');
+    } catch {
+      input.current?.focus();
+      input.current?.select();
+      setFeedback('Copy the selected link to share it.');
+    }
+  }
+  return <div className="setup invite-lobby">
+    <h2>{guest ? `Private ${modes[mode].name.toLowerCase()} invite` : 'Invite a friend'}</h2>
+    {guest ? <p>{invalid ? 'This link is incomplete. Ask your friend for a new invite.' : 'Join your friend in a one-to-one chat.'}</p> :
+      <p>{link ? 'Share this single-use link with your friend and keep this page open. It expires after 10 minutes.' : 'Getting your invite link ready.'}</p>}
+    {link && <>
+      <label className="field">Invite link<input ref={input} value={link} readOnly onFocus={(event) => event.target.select()} /></label>
+      <button type="button" className="button secondary" onClick={() => void copy()}><Link2 size={16} /> Copy link</button>
+      {feedback && <p role="status">{feedback}</p>}
+    </>}
+    {notice && <p className="error" role="status">{notice}</p>}
+    {guest && idle && <button type="button" className="button secondary" onClick={exit}>Back to random matching</button>}
+  </div>;
+}
+
+function Stage({
+  chat, mode, volume, setVolume, open, doStart, doNext, armed, cancelFilters,
+  privateCall, invited, invalidInvite, doInvite,
+}) {
   const localVideo = useRef(null);
   const remoteVideo = useRef(null);
   const [blocked, setBlocked] = useState(false);
@@ -276,11 +312,16 @@ function Stage({ chat, mode, volume, setVolume, open, doStart, doNext, armed, ca
   }
   let heading = 'Ready to meet someone?';
   let detail = 'Start matching to connect with a stranger.';
+  if (invited) { heading = 'Private invitation'; detail = 'Join your friend when you’re ready.'; }
   if (phase === 'preparing') {
     heading = mode === 'text' ? 'Starting text chat' : 'Getting things ready';
     detail = mode === 'text' ? '' : 'Allow device access to continue.';
   }
   if (phase === 'waiting') { heading = 'Looking for a match'; detail = mode === 'text' ? 'Waiting for someone else to start Text chat.' : 'Waiting for someone to join.'; }
+  if (phase === 'waiting' && privateCall) {
+    heading = invited ? 'Joining your friend' : 'Waiting for your friend';
+    detail = invited ? 'Checking the invite link.' : 'Share the invite link to start the chat.';
+  }
   if (phase === 'connecting') { heading = 'Connecting you'; detail = 'Setting up your conversation.'; }
   if (active) {
     heading = mode === 'text' ? 'You’re connected' : mode === 'voice' ? 'Voice chat is live' : 'Their camera is off';
@@ -313,7 +354,7 @@ function Stage({ chat, mode, volume, setVolume, open, doStart, doNext, armed, ca
         <span className="you">You</span>
       </div>}
     </div>
-    <div className="call-controls">
+    <div className={privateCall ? 'call-controls private-controls' : 'call-controls'}>
       <div className="device-controls">
         {mode === 'video' && <IconButton icon={chat.camera ? Video : VideoOff} label={chat.camera ? 'Turn camera off' : 'Turn camera on'} className={chat.camera ? 'enabled' : ''} disabled={chat.mediaBusy} onClick={() => void chat.toggle('video')} />}
         {mode !== 'text' && <IconButton icon={chat.mic ? Mic : MicOff} label={chat.mic ? 'Mute microphone' : 'Unmute microphone'} className={chat.mic ? 'enabled' : ''} disabled={chat.mediaBusy} onClick={() => void chat.toggle('audio')} />}
@@ -323,13 +364,14 @@ function Stage({ chat, mode, volume, setVolume, open, doStart, doNext, armed, ca
       <div className="action-controls">
         {chat.lastMatch && <IconButton icon={Flag} label={liveMatch ? 'Report this chat' : 'Report last chat'} onClick={() => open('report')} className="report-button" />}
         {liveMatch && <button className="button stop-button" aria-label="End chat" onClick={() => void chat.end()}><Square size={14} /> <span>End chat</span></button>}
-        <button disabled={phase === 'idle' && chat.mediaBusy} className={`button main-action ${phase === 'idle' ? 'primary' : liveMatch ? 'next-button' : 'stop-button'}`} onClick={() => {
+        {!privateCall && phase === 'idle' && <button type="button" className="button secondary invite-action" disabled={chat.mediaBusy} onClick={doInvite}><Link2 size={16} /> Invite a friend</button>}
+        {(!privateCall || !liveMatch) && <button disabled={phase === 'idle' && (chat.mediaBusy || invalidInvite)} className={`button main-action ${phase === 'idle' ? 'primary' : liveMatch ? 'next-button' : 'stop-button'}`} onClick={() => {
           if (liveMatch) doNext();
-          else if (busy) void chat.end('Search stopped.');
+          else if (busy) void chat.end(privateCall ? 'Private invite canceled.' : 'Search stopped.');
           else doStart();
         }}>
-          {phase === 'idle' ? <><ModeIcon size={17} /> <span>Start matching</span></> : liveMatch ? <><SkipForward size={16} /> <span>{armed ? 'Confirm skip' : 'Next match'}</span></> : <><Square size={14} /> <span>Stop search</span></>}
-        </button>
+          {phase === 'idle' ? <><ModeIcon size={17} /> <span>{invited ? 'Join private chat' : 'Start matching'}</span></> : liveMatch ? <><SkipForward size={16} /> <span>{armed ? 'Confirm skip' : 'Next match'}</span></> : <><Square size={14} /> <span>{privateCall ? 'Cancel invite' : 'Stop search'}</span></>}
+        </button>}
       </div>
     </div>
   </section>;
@@ -338,6 +380,7 @@ function Stage({ chat, mode, volume, setVolume, open, doStart, doNext, armed, ca
 function App() {
   const chat = useChat();
   const [mode, setMode] = useState(activeMode);
+  const [incomingInvite, setIncomingInvite] = useState(inviteFromLocation);
   const [theme, setTheme] = useState(() => saved('ume-theme', 'dark'));
   const [interests, setInterests] = useState([]);
   const [sameCountry, setSameCountry] = useState(false);
@@ -350,11 +393,17 @@ function App() {
   const [reportTarget, setReportTarget] = useState(null);
   const [adult, setAdult] = useState(() => saved('ume-adult', 'no') === 'yes');
   const [confirm, setConfirm] = useState(false);
+  const [consentInvite, setConsentInvite] = useState(null);
   const [volume, setVolume] = useState(0.8);
   const [armed, setArmed] = useState(false);
   const skipTimer = useRef(null);
   const [draft, setDraft] = useState('');
   const preferences = { mode, language, sameCountry, interests, confirmedAdult: adult };
+  const invited = incomingInvite !== null;
+  const invalidInvite = invited && !inviteCode.test(incomingInvite);
+  const privateCall = invited || Boolean(chat.invitation);
+  const privateLobby = privateCall && !chat.match;
+  const inviteLink = chat.invitation?.id ? new URL(`/${mode}#invite=${chat.invitation.id}`, window.location.origin).href : '';
 
   useEffect(() => { document.documentElement.dataset.theme = theme; remember('ume-theme', theme); }, [theme]);
   useEffect(() => { remember('ume-language', language); }, [language]);
@@ -366,19 +415,26 @@ function App() {
     document.title = `UmeWorld · ${modes[mode].title}`;
   }, [mode]);
 
-  function changeMode(next, push = true) {
-    if (mode === next) return;
+  function changeMode(next, push = true, invite = null) {
+    if (mode === next && invite === incomingInvite) return;
     if (push) history.pushState(null, '', `/${next}`);
     if (chat.phase !== 'idle' || chat.local) void chat.end('');
     setDraft('');
     setSideTab('match');
     setMode(next);
+    setIncomingInvite(invite);
   }
 
-  function start(overrides) {
+  function start(overrides, invite = invited ? { role: 'guest', id: incomingInvite } : null) {
+    if (invite?.role === 'guest' && invalidInvite) return;
     setDraft('');
-    if (!adult && !overrides?.confirmedAdult) { setConfirm(false); setModal('consent'); return; }
-    void chat.start({ ...preferences, ...overrides });
+    if (!adult && !overrides?.confirmedAdult) {
+      setConfirm(false);
+      setConsentInvite(invite);
+      setModal('consent');
+      return;
+    }
+    void chat.start({ ...preferences, ...overrides }, invite);
   }
 
   function next() {
@@ -399,13 +455,14 @@ function App() {
   }
 
   useEffect(() => {
-    const onPop = () => changeMode(activeMode(), false);
+    const onPop = () => changeMode(activeMode(), false, inviteFromLocation());
     const onKey = (event) => {
       if (event.key !== 'Escape' || event.repeat || modal ||
           event.target instanceof HTMLElement && (event.target.matches('input, textarea, select') || event.target.isContentEditable)) return;
       event.preventDefault();
-      if (chat.match) next();
-      else if (chat.phase !== 'idle') void chat.end('Search stopped.');
+      if (chat.match && privateCall) void chat.end();
+      else if (chat.match) next();
+      else if (chat.phase !== 'idle') void chat.end(privateCall ? 'Private invite canceled.' : 'Search stopped.');
       else start();
     };
     window.addEventListener('popstate', onPop);
@@ -443,29 +500,33 @@ function App() {
       </div>
       <div className="workspace" data-mode={mode}>
         <Stage chat={chat} mode={mode} volume={volume} setVolume={setVolume} open={openDialog} doStart={() => start()} doNext={next} armed={armed}
-          cancelFilters={(interests.length || sameCountry || language) ? () => {
+          privateCall={privateCall} invited={invited} invalidInvite={invalidInvite} doInvite={() => start(undefined, { role: 'host' })}
+          cancelFilters={!privateCall && (interests.length || sameCountry || language) ? () => {
             void chat.end('', { keepMedia: true });
             setInterests([]);
             setSameCountry(false);
             setLanguage('');
             start({ interests: [], sameCountry: false, language: '' });
           } : null} />
-        <aside className="sidebar" aria-label="Match and messages">
-          <div className="side-tabs" aria-label="Sidebar view">
-            <button type="button" aria-pressed={sideTab === 'match'} onClick={() => setSideTab('match')}><Settings2 size={16} /> Match setup</button>
-            <button type="button" aria-pressed={sideTab === 'messages'} onClick={() => setSideTab('messages')}><MessageCircle size={16} /> Messages</button>
-          </div>
-          {sideTab === 'match' ? <MatchSetup country={chat.country} interests={interests} setInterests={setInterests} sameCountry={sameCountry} setSameCountry={setSameCountry}
-            language={language} setLanguage={setLanguage} disabled={chat.phase !== 'idle'} /> :
-            <Messages chat={chat} draft={draft} setDraft={setDraft} />}
-          {sideTab === 'match' && <div className="side-bottom">
-            <div className="privacy-note"><span className="privacy-icon"><ShieldCheck size={19} strokeWidth={1.8} /></span><div><strong>Stay in control</strong><p>Skip or end a chat at any time.</p></div></div>
-          </div>}
+        <aside className="sidebar" aria-label={privateLobby ? 'Private invite' : 'Match and messages'}>
+          {privateLobby ? <InviteLobby mode={mode} link={inviteLink} guest={invited} invalid={invalidInvite}
+            idle={chat.phase === 'idle'} notice={chat.notice} exit={() => changeMode(mode)} /> : <>
+            <div className="side-tabs" aria-label="Sidebar view">
+              <button type="button" aria-pressed={sideTab === 'match'} onClick={() => setSideTab('match')}><Settings2 size={16} /> Match setup</button>
+              <button type="button" aria-pressed={sideTab === 'messages'} onClick={() => setSideTab('messages')}><MessageCircle size={16} /> Messages</button>
+            </div>
+            {sideTab === 'match' ? <MatchSetup country={chat.country} interests={interests} setInterests={setInterests} sameCountry={sameCountry} setSameCountry={setSameCountry}
+              language={language} setLanguage={setLanguage} disabled={chat.phase !== 'idle'} /> :
+              <Messages chat={chat} draft={draft} setDraft={setDraft} />}
+            {sideTab === 'match' && <div className="side-bottom">
+              <div className="privacy-note"><span className="privacy-icon"><ShieldCheck size={19} strokeWidth={1.8} /></span><div><strong>Stay in control</strong><p>Skip or end a chat at any time.</p></div></div>
+            </div>}
+          </>}
         </aside>
       </div>
-      {chat.notice && <div className="notice" role="status">{chat.notice}</div>}
+      {chat.notice && !privateLobby && <div className="notice" role="status">{chat.notice}</div>}
       <div className="under-stage">
-        <span className="keyboard-hint"><kbd>Esc</kbd> Start, skip, or stop searching</span>
+        <span className="keyboard-hint"><kbd>Esc</kbd> {privateCall ? 'Join or end a private chat' : 'Start, skip, or stop searching'}</span>
         <button type="button" className="button how-button" onClick={() => setModal('help')}><CircleHelp size={16} /> How it works</button>
       </div>
     </main>
@@ -475,8 +536,8 @@ function App() {
     {modal === 'consent' && <Dialog title="Before you start" close={() => setModal(null)}>
       <Rules /><label className="check"><input type="checkbox" checked={confirm} onChange={(event) => setConfirm(event.target.checked)} /> I’m 18 or older and agree to the community rules.</label>
       <div className="dialog-actions"><button className="button secondary" onClick={() => setModal(null)}>Cancel</button><button className="button primary" disabled={!confirm} onClick={() => {
-        setAdult(true); remember('ume-adult', 'yes'); setModal(null); start({ confirmedAdult: true });
-      }}>Start matching</button></div>
+        setAdult(true); remember('ume-adult', 'yes'); setModal(null); start({ confirmedAdult: true }, consentInvite);
+      }}>{consentInvite?.role === 'host' ? 'Create invite' : consentInvite ? 'Join private chat' : 'Start matching'}</button></div>
     </Dialog>}
     {modal === 'devices' && <DeviceDialog chat={chat} mode={mode} volume={volume} setVolume={setVolume} close={() => setModal(null)} />}
     {modal === 'report' && <ReportDialog report={(details) => chat.report(reportTarget, details)} close={() => setModal(null)} />}

@@ -89,6 +89,7 @@ export function useChat() {
   const [presenceError, setPresenceError] = useState(false);
   const [country, setCountry] = useState('');
   const [match, setMatch] = useState(null);
+  const [invitation, setInvitation] = useState(null);
   const [notice, setNotice] = useState('');
   const [messages, setMessages] = useState([]);
   const [canMessage, setCanMessage] = useState(false);
@@ -275,6 +276,7 @@ export function useChat() {
       setPhase('idle');
       setRemote(null);
       setMatch(null);
+      setInvitation(null);
       setCanMessage(false);
       if (call) navigator.sendBeacon?.(endpoint, JSON.stringify({ action: 'leave', session: call.id }));
     };
@@ -300,6 +302,7 @@ export function useChat() {
     closePeer(call);
     setPhase('idle');
     setMatch(null);
+    setInvitation(null);
     setRemote(null);
     setRemoteCamera(true);
     setCanMessage(false);
@@ -442,7 +445,8 @@ export function useChat() {
     if (current.current !== call) return;
     let data;
     try {
-      data = await (preferences ? request('join', { session: call.id, ...preferences }) :
+      const joinAction = call.invite?.role === 'host' ? 'invite-create' : call.invite ? 'invite-join' : 'join';
+      data = await (preferences ? request(joinAction, { session: call.id, ...preferences, inviteId: call.invite?.id }) :
         request('poll', { session: call.id, cursor: call.cursor }));
       call.failures = 0;
       call.lastPollSuccess = Date.now();
@@ -458,8 +462,13 @@ export function useChat() {
     }
     if (current.current !== call) return;
     if (data.state === 'ended') {
-      void end(call.room ? 'The other person left the chat.' : 'The search ended. Start again to find a match.');
+      void end(call.room ? 'The other person left the chat.' : call.invite ? 'This invite is unavailable.' :
+        'The search ended. Start again to find a match.');
       return;
+    }
+    if (data.inviteId && !call.inviteReady) {
+      call.inviteReady = true;
+      setInvitation({ role: 'host', id: data.inviteId });
     }
     try {
       if (data.room && !call.room) await openPeer(call, data);
@@ -473,14 +482,16 @@ export function useChat() {
       return;
     }
     if (current.current === call) {
-      call.timer = setTimeout(() => void poll(call), call.connected ? 3800 : 950);
+      const delay = call.connected ? 3800 : call.invite && !call.room ? 2000 : 950;
+      call.timer = setTimeout(() => void poll(call), delay);
     }
   }
 
-  async function start(preferences) {
+  async function start(preferences, invite = null) {
     if (current.current || acquiring.current) return;
     const version = ++lifecycle.current;
     setPhase('preparing');
+    setInvitation(invite ? { role: invite.role } : null);
     setNotice('');
     setMessages([]);
     const presence = refreshPresence();
@@ -498,6 +509,7 @@ export function useChat() {
       const call = {
         id: crypto.randomUUID(), mode: preferences.mode, cursor: 0, failures: 0, candidates: [], send: Promise.resolve(),
         incoming: { count: 0, resetAt: 0 }, outgoing: { count: 0, resetAt: 0 },
+        invite,
       };
       current.current = call;
       setPhase('waiting');
@@ -566,7 +578,7 @@ export function useChat() {
   }
 
   return {
-    phase, online, presenceError, country, match, notice, messages, canMessage, local, remote, remoteCamera,
+    phase, online, presenceError, country, match, invitation, notice, messages, canMessage, local, remote, remoteCamera,
     camera, mic, mediaBusy, devices, selection, lastMatch, start, end, next, toggle, sendMessage,
     chooseDevice, refreshDevices, report,
   };

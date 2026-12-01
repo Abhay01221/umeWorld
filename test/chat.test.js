@@ -164,6 +164,55 @@ test('presence counts browsers once, removes closed tabs, and expires missed hea
   assert.equal((await bob.request('status')).data.online, 0);
 });
 
+test('a private invite stays out of the random queue and admits exactly one guest', redisTest, async (t) => {
+  const { handler } = redisFixture(t);
+  const host = client(handler);
+  const guest = client(handler);
+  const otherGuest = client(handler);
+  const stranger = client(handler);
+  await Promise.all([host, guest, otherGuest, stranger].map((browser) => browser.request('status')));
+  const preferences = { mode: 'text', confirmedAdult: true };
+  const created = await host.request('invite-create', preferences);
+  assert.equal(created.status, 200);
+  const invite = { ...preferences, inviteId: created.data.inviteId };
+  assert.ok(invite.inviteId);
+  assert.equal((await host.request('invite-create', invite)).data.inviteId, invite.inviteId);
+  assert.equal((await stranger.request('join', { mode: 'text', language: '', confirmedAdult: true })).data.state, 'waiting');
+  assert.equal((await host.request('poll')).data.state, 'waiting');
+  assert.equal((await host.request('invite-join', { ...invite, session: randomUUID() })).status, 409);
+  assert.equal((await guest.request('invite-join', { ...invite, mode: 'voice' })).status, 410);
+
+  const contenders = [guest, otherGuest];
+  const results = await Promise.all(contenders.map((browser) => browser.request('invite-join', invite)));
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 410]);
+  const winner = results.findIndex(({ status }) => status === 200);
+  const { room } = results[winner].data;
+  assert.ok(room);
+  assert.equal((await contenders[winner].request('invite-join', invite)).data.room, room);
+  assert.equal((await host.request('poll')).data.room, room);
+  assert.equal((await stranger.request('poll')).data.state, 'waiting');
+  assert.equal((await stranger.request('ice', { room })).status, 409);
+});
+
+test('a private invite expires or becomes unavailable when its host cancels', redisTest, async (t) => {
+  let now = Date.now();
+  const { handler } = redisFixture(t, () => now);
+  const host = client(handler);
+  const guest = client(handler);
+  await Promise.all([host.request('status'), guest.request('status')]);
+  const preferences = { mode: 'voice', confirmedAdult: true };
+  const canceled = await host.request('invite-create', preferences);
+  assert.equal(canceled.status, 200);
+  assert.equal((await host.request('leave')).status, 200);
+  assert.equal((await guest.request('invite-join', { ...preferences, inviteId: canceled.data.inviteId })).status, 410);
+  host.reset();
+  const expired = await host.request('invite-create', preferences);
+  assert.equal(expired.status, 200);
+  now += 600001;
+  assert.equal((await guest.request('invite-join', { ...preferences, inviteId: expired.data.inviteId })).status, 410);
+  assert.equal((await host.request('poll')).status, 410);
+});
+
 test('participant departure is retry-safe and a repeated report can block a rematch', redisTest, async (t) => {
     const { redis, namespace, handler } = redisFixture(t);
     const alice = client(handler);

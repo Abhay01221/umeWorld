@@ -5,6 +5,8 @@ local action, guest, session, now = ARGV[1], ARGV[2], ARGV[3], tonumber(ARGV[4])
 local data = cjson.decode(ARGV[5])
 local presence = base .. 'online:v2'
 local selfKey = base .. 'session:' .. session
+local inviteAction = action == 'invite-create' or action == 'invite-join'
+local inviteTtl = 600
 local function read(key)
   local value = redis.call('GET', key)
   if value then return cjson.decode(value) end
@@ -19,6 +21,9 @@ end
 local function inbox(room, id)
   return base .. 'signals:' .. room .. ':' .. id
 end
+local function inviteKey(id)
+  return base .. 'invite:' .. id
+end
 local function result(value) return cjson.encode(value) end
 local function failure(status, error) return result({status = status, error = error}) end
 local function rate(key, limit, window)
@@ -30,7 +35,7 @@ local function isBanned(id)
   return redis.call('EXISTS', base .. 'ban:' .. id) == 1
 end
 
-if action == 'status' or action == 'join' or action == 'poll' then
+if action == 'status' or action == 'join' or action == 'poll' or inviteAction then
   if isBanned(guest) then return failure(403, 'This browser is restricted from chatting.') end
 end
 local function presenceKeys(tab)
@@ -65,6 +70,11 @@ end
 
 local self = read(selfKey)
 if self and self.guest ~= guest then return failure(403, 'This session is unavailable.') end
+if self and not self.closed and inviteAction then
+  local isHost = action == 'invite-create' and self.inviteHost
+  local isInvitee = action == 'invite-join' and not self.inviteHost and self.invite == data.inviteId
+  if not isHost and not isInvitee then return failure(409, 'This session belongs to another chat.') end
+end
 
 if action == 'report' then
   local room = read(base .. 'room:' .. data.room)
@@ -98,7 +108,11 @@ if action == 'leave' then
     if data.avoid and self.peerGuest and redis.call('EXISTS', pairKey(guest, self.peerGuest)) == 0 then
       redis.call('SETEX', pairKey(guest, self.peerGuest), 45, '1')
     end
-    redis.call('ZREM', base .. 'queue:' .. self.mode, session)
+    if not self.invite then redis.call('ZREM', base .. 'queue:' .. self.mode, session) end
+    if self.invite and not self.room then
+      local invitation = read(inviteKey(self.invite))
+      if invitation and invitation.host == session then redis.call('DEL', inviteKey(self.invite)) end
+    end
     if self.room then redis.call('DEL', inbox(self.room, session)) end
   end
   -- A retry must never resurrect a session that the browser already stopped.
@@ -133,14 +147,42 @@ if action == 'signal' or action == 'ice' then
   return result({ok = true})
 end
 
-if action == 'join' and not self then
+local function connect(peer, id, shared)
+  local roomId = data.candidateRoom
+  self.room, self.peer, self.peerGuest, self.offerer, self.shared = roomId, id, peer.guest, true, shared
+  peer.room, peer.peer, peer.peerGuest, peer.offerer, peer.shared = roomId, session, guest, false, shared
+  write(selfKey, self, 45)
+  write(base .. 'session:' .. id, peer, 45)
+  write(base .. 'room:' .. roomId, {a = session, b = id, guestA = guest, guestB = peer.guest}, 1800)
+  return result({state = 'matched', room = roomId, offerer = true, country = peer.country, shared = shared})
+end
+
+if (action == 'join' or inviteAction) and not self then
   if not rate(base .. 'join:' .. guest, 50, 300) or not rate(base .. 'join-ip:' .. data.ip, 200, 300) then
     return failure(429, 'Too many attempts. Please try again in a few minutes.')
   end
   self = {
     guest = guest, mode = data.mode, country = data.country, sameCountry = data.sameCountry,
-    interests = data.interests, language = data.language
+    interests = data.interests, language = data.language, invite = data.inviteId
   }
+  if action == 'invite-create' then
+    self.inviteHost = true
+    local key = inviteKey(self.invite)
+    if redis.call('EXISTS', key) == 1 then return failure(409, 'This invite link is already in use.') end
+    write(key, {host = session, expires = now + inviteTtl * 1000}, inviteTtl)
+  elseif action == 'invite-join' then
+    local key = inviteKey(self.invite)
+    local invitation = read(key)
+    local host = invitation and read(base .. 'session:' .. invitation.host)
+    if not host or invitation.expires <= now or host.closed or host.room or host.invite ~= self.invite or
+      host.mode ~= self.mode or isBanned(host.guest) or redis.call('EXISTS', pairKey(guest, host.guest)) ~= 0 then
+      return failure(410, 'This invite is unavailable. Ask your friend for a new link.')
+    end
+    if host.guest == guest then return failure(409, 'Open the invite on another device or browser profile.') end
+    local matched = connect(host, invitation.host, '')
+    redis.call('DEL', key)
+    return matched
+  end
 end
 if not self or self.closed then return result({state = 'ended'}) end
 
@@ -158,6 +200,15 @@ if self.room then
     state = 'matched', room = self.room, offerer = self.offerer,
     country = peer.country, signals = packets, shared = self.shared
   })
+end
+
+if self.invite then
+  local invitation = read(inviteKey(self.invite))
+  if not invitation or invitation.host ~= session or invitation.expires <= now then
+    return failure(410, 'Your invite expired. Create a new link to try again.')
+  end
+  write(selfKey, self, 45)
+  return result({state = 'waiting', inviteId = self.invite})
 end
 
 local function compatible(peer)
@@ -190,14 +241,9 @@ local function match(start, finish)
       else
         local allowed, shared = compatible(peer)
         if allowed and redis.call('EXISTS', pairKey(guest, peer.guest)) == 0 then
-          local roomId = data.candidateRoom
-          self.room, self.peer, self.peerGuest, self.offerer, self.shared = roomId, id, peer.guest, true, shared
-          peer.room, peer.peer, peer.peerGuest, peer.offerer, peer.shared = roomId, session, guest, false, shared
-          write(selfKey, self, 45)
-          write(key, peer, 45)
-          write(base .. 'room:' .. roomId, {a = session, b = id, guestA = guest, guestB = peer.guest}, 1800)
+          local matched = connect(peer, id, shared)
           redis.call('ZREM', queue, id, session)
-          return result({state = 'matched', room = roomId, offerer = true, country = peer.country, shared = shared})
+          return matched
         end
       end
     end

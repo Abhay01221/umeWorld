@@ -4,7 +4,7 @@ import { createRedis, redisNamespace } from './storage.js';
 import { matchmaking } from './matchmaking.js';
 import { getIceServers } from './turn.js';
 
-const actions = new Set(['status', 'presence-offline', 'join', 'poll', 'leave', 'signal', 'report', 'ice']);
+const actions = new Set(['status', 'presence-offline', 'join', 'invite-create', 'invite-join', 'poll', 'leave', 'signal', 'report', 'ice']);
 const modes = new Set(['video', 'voice', 'text']);
 const languages = new Set(['', 'en', 'es', 'pt', 'fr', 'ja', 'ko', 'de', 'hi', 'zh', 'th', 'it', 'ar']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -69,6 +69,12 @@ function validate(body, country, ip) {
   switch (body.action) {
     case 'status': return body.presenceId === undefined || isId(body.presenceId) ? { country, presenceId: body.presenceId } : null;
     case 'presence-offline': return isId(body.presenceId) ? { presenceId: body.presenceId } : null;
+    case 'invite-create':
+    case 'invite-join':
+      if (!modes.has(body.mode) || body.confirmedAdult !== true) return null;
+      if (body.action === 'invite-join' && !isId(body.inviteId)) return null;
+      return { inviteId: body.action === 'invite-create' ? randomUUID() : body.inviteId,
+        mode: body.mode, country, ip, candidateRoom: randomUUID() };
     case 'join': {
       if (!modes.has(body.mode) || body.confirmedAdult !== true || !languages.has(body.language)) return null;
       const interests = Array.isArray(body.interests) ? body.interests.slice(0, 5)
