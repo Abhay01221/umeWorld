@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/manrope';
+import { GamePanel } from './GamePanel.jsx';
+import { gameNames } from './mini-games.js';
 import { useChat } from './useChat.js';
 import './styles.css';
 
@@ -404,6 +406,9 @@ function App() {
   const privateCall = invited || Boolean(chat.invitation);
   const privateLobby = privateCall && !chat.match;
   const inviteLink = chat.invitation?.id ? new URL(`/${mode}#invite=${chat.invitation.id}`, window.location.origin).href : '';
+  const canPlay = chat.gamePlayer !== null;
+  const sidebarView = sideTab === 'games' && !canPlay ? 'messages' : sideTab;
+  const gameInvite = canPlay && chat.game?.phase === 'pending' && chat.game.inviter !== chat.gamePlayer;
 
   useEffect(() => { document.documentElement.dataset.theme = theme; remember('ume-theme', theme); }, [theme]);
   useEffect(() => { remember('ume-language', language); }, [language]);
@@ -498,7 +503,7 @@ function App() {
         <div><h1>{modes[mode].title}</h1><p>{modes[mode].description}</p></div>
         <button type="button" className="button help-button" onClick={() => setModal('rules')}><ShieldCheck size={17} /> <span>Community rules</span></button>
       </div>
-      <div className="workspace" data-mode={mode}>
+      <div className="workspace" data-mode={mode} data-panel={sidebarView}>
         <Stage chat={chat} mode={mode} volume={volume} setVolume={setVolume} open={openDialog} doStart={() => start()} doNext={next} armed={armed}
           privateCall={privateCall} invited={invited} invalidInvite={invalidInvite} doInvite={() => start(undefined, { role: 'host' })}
           cancelFilters={!privateCall && (interests.length || sameCountry || language) ? () => {
@@ -508,17 +513,22 @@ function App() {
             setLanguage('');
             start({ interests: [], sameCountry: false, language: '' });
           } : null} />
-        <aside className="sidebar" aria-label={privateLobby ? 'Private invite' : 'Match and messages'}>
+        <aside className="sidebar" aria-label={privateLobby ? 'Private invite' : canPlay ? 'Match, messages, and games' : 'Match and messages'}>
           {privateLobby ? <InviteLobby mode={mode} link={inviteLink} guest={invited} invalid={invalidInvite}
             idle={chat.phase === 'idle'} notice={chat.notice} exit={() => changeMode(mode)} /> : <>
             <div className="side-tabs" aria-label="Sidebar view">
-              <button type="button" aria-pressed={sideTab === 'match'} onClick={() => setSideTab('match')}><Settings2 size={16} /> Match setup</button>
-              <button type="button" aria-pressed={sideTab === 'messages'} onClick={() => setSideTab('messages')}><MessageCircle size={16} /> Messages</button>
+              <button type="button" aria-pressed={sidebarView === 'match'} onClick={() => setSideTab('match')}><Settings2 size={16} /> Match setup</button>
+              <button type="button" aria-pressed={sidebarView === 'messages'} onClick={() => setSideTab('messages')}><MessageCircle size={16} /> Messages</button>
+              {canPlay && <button type="button" className="games-tab" aria-pressed={sidebarView === 'games'} onClick={() => setSideTab('games')}><Gamepad2 size={16} /> Games</button>}
             </div>
-            {sideTab === 'match' ? <MatchSetup country={chat.country} interests={interests} setInterests={setInterests} sameCountry={sameCountry} setSameCountry={setSameCountry}
-              language={language} setLanguage={setLanguage} disabled={chat.phase !== 'idle'} /> :
-              <Messages chat={chat} draft={draft} setDraft={setDraft} />}
-            {sideTab === 'match' && <div className="side-bottom">
+            {gameInvite && sidebarView !== 'games' && <div className="game-invite-banner" role="status">
+              <button type="button" className="button next-button" onClick={() => setSideTab('games')}><Gamepad2 size={16} /> {gameNames[chat.game.game]} invite <ChevronDown size={15} /></button>
+            </div>}
+            {sidebarView === 'match' && <MatchSetup country={chat.country} interests={interests} setInterests={setInterests} sameCountry={sameCountry} setSameCountry={setSameCountry}
+              language={language} setLanguage={setLanguage} disabled={chat.phase !== 'idle'} />}
+            {sidebarView === 'messages' && <Messages chat={chat} draft={draft} setDraft={setDraft} />}
+            {sidebarView === 'games' && <GamePanel game={chat.game} player={chat.gamePlayer} onAction={chat.playGame} />}
+            {sidebarView === 'match' && <div className="side-bottom">
               <div className="privacy-note"><span className="privacy-icon"><ShieldCheck size={19} strokeWidth={1.8} /></span><div><strong>Stay in control</strong><p>Skip or end a chat at any time.</p></div></div>
             </div>}
           </>}
@@ -547,6 +557,7 @@ function App() {
         <li>Choose Video, Voice, or Text and add any match preferences.</li>
         <li>Start matching. Video and Voice will ask for access to your devices.</li>
         <li>Use Messages alongside a call. Select Next match to keep meeting people, or End chat to leave.</li>
+        <li>Once you connect, open Games to invite your partner to a round.</li>
       </ol>
       <div className="dialog-actions"><button className="button primary" onClick={() => setModal(null)}>Got it</button></div>
     </Dialog>}

@@ -355,6 +355,74 @@ svg { vertical-align: middle; flex: 0 0 auto; }
 .side-tabs button svg { margin-right: 5px; }
 .side-tabs button[aria-pressed="true"] { color: var(--accent-strong); background: var(--accent-bg); border-color: var(--accent-border); }
 .side-tabs button:hover:not([aria-pressed="true"]) { color: var(--text); }
+.game-invite-banner { margin: 10px 13px 0; }
+.game-invite-banner .button { width: 100%; }
+.game-invite-banner .button svg:last-child { margin-left: auto; }
+.game-panel {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  padding: 18px 16px 16px;
+}
+.game-panel h2 { font: 800 1.25rem/1.2 "Manrope Variable", sans-serif; }
+.game-detail, .game-status { color: var(--muted); font-size: .83rem; line-height: 1.45; }
+.game-status { color: var(--text); font-weight: 650; }
+.game-status .game-detail { font-weight: 450; }
+.game-panel .error { color: var(--danger); }
+.game-choices, .game-options { display: grid; gap: 7px; width: 100%; }
+.game-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  padding: 10px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.game-choice:hover, .game-cell:not(:disabled):hover { border-color: var(--accent-border); background: var(--accent-bg); }
+.game-choice strong { display: block; font-size: .85rem; }
+.game-choice small { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; line-height: 1.35; }
+.game-choice-arrow, .game-leave { color: var(--muted); }
+.game-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.game-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: min(100%, 222px); }
+.game-cell {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  font: 800 1.6rem "Manrope Variable", sans-serif;
+}
+.game-cell[data-mark="X"] { color: var(--accent-strong); }
+.game-cell[data-mark="O"] { color: var(--text); }
+.game-cell[data-win="true"] { background: var(--accent-bg); border-color: var(--accent); }
+.game-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: 100%;
+  padding: 8px 9px;
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: .73rem;
+}
+.game-score span:first-child { margin-right: auto; }
+.game-score strong { color: var(--accent-strong); }
+.game-question { font: 750 .98rem/1.35 "Manrope Variable", sans-serif; }
+.game-option { justify-content: space-between; padding-block: 7px; text-align: left; }
+.game-option:disabled { opacity: 1; }
+.game-option[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent-border); }
+.game-option[data-result="correct"] { border-color: var(--positive); }
+.game-option[data-result="correct"] svg { color: var(--positive); }
+.game-option[data-result="incorrect"] { border-color: var(--danger); }
+.game-option[data-result="incorrect"] svg { color: var(--danger); }
 .setup { padding: 25px 18px 13px; }
 .setting-heading { display: flex; align-items: center; gap: 8px; }
 .setting-heading h3 { font: 800 1.05rem/1.2 "Manrope Variable", sans-serif; }
@@ -509,12 +577,19 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
   .workspace { grid-template-columns: minmax(0, 1fr) minmax(290px, 315px); gap: 13px; }
   .layout { padding-top: 30px; }
   .stage { --stage-height: max(391px, min(55vh, 540px)); }
+  .side-tabs:has(.games-tab) button svg { display: none; }
 }
 @media (max-width: 820px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .sidebar { min-height: 410px; }
   .sidebar:has(.invite-lobby) { min-height: 0; }
   .stage { --stage-height: clamp(335px, 53vh, 510px); }
+  .workspace[data-panel="games"] :is(.video-stage, .voice-stage) { --stage-height: clamp(220px, 34svh, 300px); }
+  .workspace[data-panel="games"] :is(.video-stage, .voice-stage) .stage-empty { padding: 34px 12px 66px; }
+  .workspace[data-panel="games"] :is(.video-stage, .voice-stage) .orbital { width: 66px; height: 66px; margin-bottom: 12px; }
+  .workspace[data-panel="games"] :is(.video-stage, .voice-stage) .orbital::after { inset: -7px; }
+  .workspace[data-panel="games"] :is(.video-stage, .voice-stage) .orbital-core { width: 41px; height: 41px; }
+  .workspace[data-panel="games"] :is(.video-stage, .voice-stage) .orbital-core svg { width: 23px; height: 23px; }
   .setup { padding-left: 18px; padding-right: 18px; }
   .message-list { min-height: 260px; max-height: 420px; }
   .stage.text-stage { --stage-height: 0px; }
