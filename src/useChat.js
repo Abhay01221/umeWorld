@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { advanceGame } from './mini-games.js';
+import { isReaction, reactionCooldown } from './reactions.js';
 
 const endpoint = '/api/chat';
 const messagesPerWindow = 20;
 const messageWindowMs = 5000;
 const connectedPollGraceMs = 25000;
-const gamePacketLimit = 512;
+const peerEventPacketLimit = 512;
 
 async function request(action, fields = {}) {
   const response = await fetch(endpoint, {
@@ -85,11 +86,11 @@ function closePeer(call) {
   }
 }
 
-function sendGamePacket(call, packet) {
+function sendPeerEvent(call, packet) {
   const channel = call.channel;
   if (channel?.readyState !== 'open' || channel.bufferedAmount > 64000) return false;
   const message = JSON.stringify(packet);
-  if (message.length > gamePacketLimit) return false;
+  if (message.length > peerEventPacketLimit) return false;
   try {
     channel.send(message);
     return true;
@@ -110,6 +111,7 @@ export function useChat() {
   const [canMessage, setCanMessage] = useState(false);
   const [game, setGame] = useState(null);
   const [gamePlayer, setGamePlayer] = useState(null);
+  const [reactions, setReactions] = useState({});
   const [local, setLocal] = useState(null);
   const [remote, setRemote] = useState(null);
   const [remoteCamera, setRemoteCamera] = useState(true);
@@ -131,9 +133,20 @@ export function useChat() {
   const lifecycle = useRef(0);
   const stopping = useRef(Promise.resolve());
 
-  const clearGame = useCallback(() => {
+  const clearPeerFeatures = useCallback(() => {
     setGame(null);
     setGamePlayer(null);
+    setReactions({});
+  }, []);
+
+  const sendReaction = useCallback((name) => {
+    const call = current.current;
+    const id = performance.now();
+    if (call?.mode !== 'video' || !isReaction(name) || id - call.lastReactionSent < reactionCooldown ||
+        !sendPeerEvent(call, { type: 'reaction', name })) return false;
+    call.lastReactionSent = id;
+    setReactions((previous) => ({ ...previous, local: { name, id } }));
+    return true;
   }, []);
 
   const refreshDevices = useCallback(async () => {
@@ -300,7 +313,7 @@ export function useChat() {
       setMatch(null);
       setInvitation(null);
       setCanMessage(false);
-      clearGame();
+      clearPeerFeatures();
       if (call) navigator.sendBeacon?.(endpoint, JSON.stringify({ action: 'leave', session: call.id }));
     };
     window.addEventListener('online', refresh);
@@ -315,7 +328,7 @@ export function useChat() {
       window.removeEventListener('pageshow', onShow);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [clearGame, clearPresence, refreshDevices, refreshPresence, stopMedia]);
+  }, [clearPeerFeatures, clearPresence, refreshDevices, refreshPresence, stopMedia]);
 
   function end(message = 'You ended the chat.', { keepMedia = false, avoid = false } = {}) {
     lifecycle.current += 1;
@@ -329,7 +342,7 @@ export function useChat() {
     setRemote(null);
     setRemoteCamera(true);
     setCanMessage(false);
-    clearGame();
+    clearPeerFeatures();
     setNotice(message);
     if (!keepMedia) stopMedia();
     if (call) {
@@ -340,7 +353,7 @@ export function useChat() {
 
   function commitGameAction(call, action, player) {
     const nextGame = advanceGame(call.game, action, player);
-    if (nextGame === call.game || !sendGamePacket(call, { type: 'game', action, player })) return false;
+    if (nextGame === call.game || !sendPeerEvent(call, { type: 'game', action, player })) return false;
     call.game = nextGame;
     setGame(nextGame);
     return true;
@@ -349,7 +362,7 @@ export function useChat() {
   function playGame(action) {
     const call = current.current;
     if (!call?.peerPlays) return false;
-    return call.gamePlayer === 0 ? commitGameAction(call, action, 0) : sendGamePacket(call, { type: 'game', action });
+    return call.gamePlayer === 0 ? commitGameAction(call, action, 0) : sendPeerEvent(call, { type: 'game', action });
   }
 
   function attachChannel(call, channel) {
@@ -359,14 +372,14 @@ export function useChat() {
       channel.onopen = null;
       setCanMessage(true);
       connected(call);
-      sendGamePacket(call, { type: 'games-ready', version: 1 });
+      sendPeerEvent(call, { type: 'games-ready', version: 1 });
       if (call.mode !== 'text') syncCamera();
     };
     channel.onopen = onOpen;
     channel.onclose = () => {
       if (current.current !== call) return;
       setCanMessage(false);
-      clearGame();
+      clearPeerFeatures();
     };
     channel.onmessage = ({ data }) => {
       if (current.current !== call || typeof data !== 'string' || data.length > 2500) return;
@@ -382,7 +395,14 @@ export function useChat() {
           call.peerPlays = true;
           setGamePlayer(call.gamePlayer);
         }
-        if (packet.type === 'game' && call.peerPlays && data.length <= gamePacketLimit) {
+        if (packet.type === 'reaction' && call.mode === 'video' && data.length <= peerEventPacketLimit && isReaction(packet.name)) {
+          const id = performance.now();
+          if (id - call.lastReactionReceived >= reactionCooldown - 150) {
+            call.lastReactionReceived = id;
+            setReactions((previous) => ({ ...previous, remote: { name: packet.name, id } }));
+          }
+        }
+        if (packet.type === 'game' && call.peerPlays && data.length <= peerEventPacketLimit) {
           if (call.gamePlayer === 0) {
             if (acceptMessage(call.gameRequests, Date.now())) commitGameAction(call, packet.action, 1);
           } else {
@@ -564,6 +584,7 @@ export function useChat() {
         id: crypto.randomUUID(), mode: preferences.mode, cursor: 0, failures: 0, candidates: [], send: Promise.resolve(),
         incoming: { count: 0, resetAt: 0 }, outgoing: { count: 0, resetAt: 0 },
         game: null, gameRequests: { count: 0, resetAt: 0 },
+        lastReactionSent: -Infinity, lastReactionReceived: -Infinity,
         invite,
       };
       current.current = call;
@@ -635,6 +656,6 @@ export function useChat() {
   return {
     phase, online, presenceError, country, match, invitation, notice, messages, canMessage, local, remote, remoteCamera,
     camera, mic, mediaBusy, devices, selection, lastMatch, start, end, next, toggle, sendMessage,
-    chooseDevice, refreshDevices, report, game, gamePlayer, playGame,
+    chooseDevice, refreshDevices, report, game, gamePlayer, playGame, reactions, sendReaction,
   };
 }

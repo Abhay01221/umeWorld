@@ -39,4 +39,5 @@ function localChat(env) {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), localChat({ ...process.env, ...loadEnv(mode, process.cwd(), '') })],
+  worker: { format: 'es' },
 }));

@@ -11,6 +11,7 @@ import '@fontsource-variable/manrope';
 import { GamePanel } from './GamePanel.jsx';
 import { gameNames } from './mini-games.js';
 import { useChat } from './useChat.js';
+import { VideoReactions } from './VideoReactions.jsx';
 import './styles.css';
 
 const modes = {
@@ -284,7 +285,7 @@ function InviteLobby({ mode, link, guest, invalid, idle, notice, exit }) {
 
 function Stage({
   chat, mode, volume, setVolume, open, doStart, doNext, armed, cancelFilters,
-  privateCall, invited, invalidInvite, doInvite,
+  privateCall, invited, invalidInvite, doInvite, reactionsOpen, closeReactions,
 }) {
   const localVideo = useRef(null);
   const remoteVideo = useRef(null);
@@ -295,6 +296,7 @@ function Stage({
   const active = phase === 'connected';
   const liveMatch = Boolean(match);
   const hasVideo = mode === 'video' && remote && chat.remoteCamera;
+  const showReactions = mode === 'video' && active && liveMatch && chat.canMessage;
   const ModeIcon = modes[mode].icon;
   useEffect(() => {
     if (localVideo.current) localVideo.current.srcObject = local;
@@ -355,6 +357,8 @@ function Stage({
         </button>}
         <span className="you">You</span>
       </div>}
+      {showReactions && <VideoReactions key={match.room} chat={chat} videoRef={localVideo} Dialog={Dialog}
+        menuOpen={reactionsOpen} openMenu={() => open('reactions')} closeMenu={closeReactions} />}
     </div>
     <div className={privateCall ? 'call-controls private-controls' : 'call-controls'}>
       <div className="device-controls">
@@ -419,6 +423,9 @@ function App() {
   useEffect(() => {
     document.title = `UmeWorld · ${modes[mode].title}`;
   }, [mode]);
+  useEffect(() => {
+    if (modal === 'reactions' && !chat.canMessage) setModal(null);
+  }, [modal, chat.canMessage]);
 
   function changeMode(next, push = true, invite = null) {
     if (mode === next && invite === incomingInvite) return;
@@ -505,6 +512,7 @@ function App() {
       </div>
       <div className="workspace" data-mode={mode} data-panel={sidebarView}>
         <Stage chat={chat} mode={mode} volume={volume} setVolume={setVolume} open={openDialog} doStart={() => start()} doNext={next} armed={armed}
+          reactionsOpen={modal === 'reactions'} closeReactions={() => setModal(null)}
           privateCall={privateCall} invited={invited} invalidInvite={invalidInvite} doInvite={() => start(undefined, { role: 'host' })}
           cancelFilters={!privateCall && (interests.length || sameCountry || language) ? () => {
             void chat.end('', { keepMedia: true });
@@ -558,6 +566,7 @@ function App() {
         <li>Start matching. Video and Voice will ask for access to your devices.</li>
         <li>Use Messages alongside a call. Select Next match to keep meeting people, or End chat to leave.</li>
         <li>Once you connect, open Games to invite your partner to a round.</li>
+        <li>In a video call, open Reactions to send an emoji or enable automatic camera reactions.</li>
       </ol>
       <div className="dialog-actions"><button className="button primary" onClick={() => setModal(null)}>Got it</button></div>
     </Dialog>}
@@ -565,6 +574,7 @@ function App() {
       <ul className="rules-list">
         <li>A browser cookie identifies your anonymous session. Your approximate country helps match you with other people and is shared with your match.</li>
         <li>Calls and messages use WebRTC. UmeWorld does not store call media or chat messages. You can save a transcript on your device.</li>
+        <li>Optional camera reactions detect gestures and expressions on your device. Only the selected reaction is sent to your chat partner.</li>
         <li>Submitted reports store the selected reason, optional details, and anonymous identifiers for 30 days. Report blocks are kept for up to 90 days.</li>
       </ul>
     </Dialog>}

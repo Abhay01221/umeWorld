@@ -227,6 +227,64 @@ svg { vertical-align: middle; flex: 0 0 auto; }
 .stage-tag svg { color: #bc9ef8; }
 .stage-tag.live { color: #c5f7e4; }
 .stage-tag.live > span { height: 6px; width: 6px; border-radius: 50%; background: #53d4a3; }
+.stage:has(> .reaction-trigger) .stage-badges { right: 128px; }
+.reaction-trigger {
+  position: absolute;
+  z-index: 3;
+  top: 15px;
+  right: 15px;
+  min-height: 33px;
+  color: #e9ddff;
+  background: #221a34ed;
+  border-color: #665476a0;
+  font-size: .75rem;
+}
+.reaction-trigger svg { color: #c5a4ff; }
+.reaction-burst {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  --reaction-scale: 1;
+  --reaction-x: 50%;
+  --reaction-y: 55%;
+}
+.reaction-burst[data-side="local"] {
+  z-index: 3;
+  --reaction-scale: .55;
+  --reaction-x: calc(100% - clamp(64px, 13%, 120px));
+  --reaction-y: calc(100% - clamp(50px, 8vw, 94px));
+}
+.reaction-emblem, .reaction-particle {
+  position: absolute;
+  left: var(--reaction-x);
+  top: var(--reaction-y);
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 1px 12px #17092cbf);
+  line-height: 1;
+}
+.reaction-emblem {
+  font-size: calc(66px * var(--reaction-scale));
+  animation: reaction-pop 1.95s both;
+}
+.reaction-particle {
+  font-size: calc(31px * var(--reaction-scale));
+  animation: reaction-drift 1.65s var(--delay) both;
+}
+@keyframes reaction-pop {
+  0% { opacity: 0; transform: translate(-50%, -25%) scale(.55); }
+  19% { opacity: 1; transform: translate(-50%, -57%) scale(1.15); }
+  36%, 66% { opacity: 1; transform: translate(-50%, -67%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -112%) scale(.84); }
+}
+@keyframes reaction-drift {
+  0% { opacity: 0; transform: translate(-50%, -25%) scale(.35); }
+  24%, 52% { opacity: 1; }
+  100% { opacity: 0; transform: translate(
+    calc(-50% + var(--x) * var(--reaction-scale)),
+    calc(-50% + var(--y) * var(--reaction-scale))
+  ) scale(.64); }
+}
 .stage-empty { z-index: 1; text-align: center; padding: 42px 15px 50px; pointer-events: none; }
 .stage-empty h2 { font: 800 clamp(1.35rem, 2.3vw, 1.78rem)/1.15 "Manrope Variable", sans-serif; letter-spacing: -.035em; }
 .stage-empty p { color: #b5a6c9; font-size: .9rem; margin-top: 9px; }
@@ -560,6 +618,41 @@ dialog::backdrop { background: #090612a6; backdrop-filter: blur(4px); }
 .rules-list { padding-left: 21px; }
 .rules-list li + li { margin-top: 9px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 8px; }
+.reaction-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(59px, 1fr)); gap: 6px; }
+.reaction-option {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 9px 3px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  line-height: 1.2;
+  font-size: .69rem;
+  font-weight: 650;
+}
+.reaction-option:hover { background: var(--accent-bg); border-color: var(--accent-border); }
+.reaction-option span { font-size: 1.55rem; }
+.reaction-settings { margin-top: 5px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.reaction-settings h3 { font: 800 1rem "Manrope Variable", sans-serif; margin-bottom: 5px; }
+.reaction-settings p { font-size: .77rem; }
+.reaction-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+  padding: 9px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.reaction-toggle strong { display: block; font-size: .83rem; }
+.reaction-toggle small { display: block; color: var(--muted); font-size: .74rem; margin-top: 3px; }
+.reaction-toggle .switch { flex-shrink: 0; }
+.reaction-settings .reaction-detector-status { margin-top: 7px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: .85rem; font-weight: 640; }
 .field > span { color: var(--muted); font-size: .75rem; }
 input:not([type]), textarea, select { color: var(--text); border: 1px solid var(--border); background: var(--panel); border-radius: 7px; padding: 7px 9px; }
@@ -625,6 +718,10 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
   .orbital-core { width: 60px; height: 60px; }
   .orbital-core svg { width: 30px; height: 30px; }
   .stage-badges { top: 8px; left: 8px; }
+  .stage:has(> .reaction-trigger) .stage-badges { right: 57px; }
+  .reaction-trigger { top: 8px; right: 8px; padding: 0 8px; }
+  .reaction-trigger > span { display: none; }
+  .reaction-burst[data-side="local"] { --reaction-x: calc(100% - 60px); --reaction-y: calc(100% - 46px); }
   .stage-tag { padding: 5px; font-size: .68rem; }
   .self-view { width: 102px; bottom: 8px; right: 8px; }
   .self-view .you { bottom: 4px; left: 4px; font-size: .61rem; padding: 2px 4px; }
@@ -652,4 +749,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .reaction-emblem { animation: none; }
+  .reaction-particle { display: none; }
 }
